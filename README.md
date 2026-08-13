@@ -11,6 +11,19 @@
   </p>
 
   <p>
+    <table>
+      <tr>
+        <td align="center"><img src="assets/screenshot-1.png" alt="wifitui main view" width="440" /></td>
+        <td align="center"><img src="assets/screenshot-2.png" alt="wifitui network list" width="440" /></td>
+      </tr>
+      <tr>
+        <td align="center"><img src="assets/screenshot-3.png" alt="wifitui detail pane" width="440" /></td>
+        <td align="center"><img src="assets/screenshot-4.png" alt="wifitui sharing and diagnostics" width="440" /></td>
+      </tr>
+    </table>
+  </p>
+
+  <p>
     <a href="#install">Install</a>
     &nbsp;·&nbsp;
     <a href="#quickstart">Quickstart</a>
@@ -24,10 +37,6 @@
 </div>
 
 ---
-
-<div align="center">
-  <img src="docs/screenshot.png" alt="wifitui showing nearby networks with signal bars, band pills and a details pane" width="100%">
-</div>
 
 ## Features
 
