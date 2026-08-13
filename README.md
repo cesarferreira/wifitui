@@ -25,26 +25,9 @@
 
 ---
 
-```
-╭ ◈ wifitui v0.1.0 ─────────────────────────────────────────────────────────────────── en0 ╮
-│✔ Casa do Cesar · ▁▂▄▆█ -38 dBm                        5G  ch100 · 866 Mbps · 192.168.1.66│
-╰──────────────────────────────────────────────────────────────────────────────────────────╯
-╭ NEARBY 7 ────────────────────────────────────╮╭ DETAILS ─────────────────────────────────╮
-│ ▎ ▁▂▄▆█  -38 dBm Casa do Cesar     ★🔒   5G   ││ Casa do Cesar                            │
-│   ▁▂▄▆·  -52 dBm Casa do Cesar 6G  🔐    6G   ││ ▁▂▄▆█  -38 dBm  excellent                │
-│   ▁▂▄··  -61 dBm Toca do Coelho    ★🔒   2.4G ││ ▁▃▄▆█▇▆▅▆█▇▆▅▄▃▂▁▂▃▄▅▆▇█▇▆▅▄▃▂▁▂▃▄▅▆▇█▆▅ │
-│   ▁▂▄··  -66 dBm wayve-internal    ★🏢   5G   ││                                          │
-│   ▁▂···  -74 dBm Pestana_Guest     🔓    2.4G ││ Band     5 GHz                           │
-│   ▁····  -81 dBm TP-Link_1548      🔒    2.4G ││ Channel  100 · 80 MHz                    │
-│   ▁····  -88 dBm (unnamed · ch 52) 🔒    5G   ││ Security WPA2 Personal                   │
-│                                              ││ PHY      802.11ac                        │
-│                                              ││ SNR      55 dB                           │
-│                                              ││ BSSID    a4:2b:8c:11:22:33               │
-│                                              ││ Radios   2 access points                 │
-│                                              ││ Saved    ★ yes                           │
-╰──────────────────────────────── sort: signal ╯╰──────────────────────────────────────────╯
- ↑↓ move · ⏎ connect · d forget · p password · Q share · S saved · ? help · q quit
-```
+<div align="center">
+  <img src="docs/screenshot.png" alt="wifitui showing nearby networks with signal bars, band pills and a details pane" width="100%">
+</div>
 
 ## Features
 
@@ -251,8 +234,9 @@ Common tasks via the `Makefile`:
 make              # check + build + test
 make build        # debug build
 make build-release
-make install      # install debug binary
+make install      # install debug binary (+ builds and signs the macOS helper)
 make install-release
+make bundle       # macOS: (re)build "Wifitui Scanner.app" only
 make run ARGS="list --json"
 make check        # cargo check + clippy
 make fmt          # format
