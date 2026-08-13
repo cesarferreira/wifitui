@@ -17,8 +17,14 @@ env:
 
 jobs:
   test:
-    name: Test
-    runs-on: ubuntu-latest
+    # Both platforms: most of this codebase is behind `cfg(target_os)`, so a
+    # single-OS job leaves half of it unchecked in either direction.
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -31,6 +37,6 @@ jobs:
       - name: Format check
         run: cargo fmt -- --check
       - name: Clippy
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test

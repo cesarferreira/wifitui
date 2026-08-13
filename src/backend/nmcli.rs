@@ -80,16 +80,16 @@ impl WifiBackend for NmcliBackend {
 
         // The active row of the cached scan carries everything about the
         // network we are on; `--rescan no` keeps this call cheap.
-        if let Ok(networks) = self.scan_rows(false) {
-            if let Some(active) = networks.into_iter().find(|n| n.active) {
-                status.associated = true;
-                status.ssid = Some(active.ssid);
-                status.bssid = active.bssid;
-                status.rssi = active.rssi;
-                status.channel = Some(active.channel);
-                status.band = Some(active.band);
-                status.security = Some(active.security);
-            }
+        if let Ok(networks) = self.scan_rows(false)
+            && let Some(active) = networks.into_iter().find(|n| n.active)
+        {
+            status.associated = true;
+            status.ssid = Some(active.ssid);
+            status.bssid = active.bssid;
+            status.rssi = active.rssi;
+            status.channel = Some(active.channel);
+            status.band = Some(active.band);
+            status.security = Some(active.security);
         }
 
         if let Ok(out) = run(
@@ -194,7 +194,7 @@ impl WifiBackend for NmcliBackend {
 fn default_interface() -> Result<String> {
     let out = run("nmcli", &["-t", "-f", "DEVICE,TYPE", "dev", "status"])?;
     out.lines()
-        .map(|l| split_terse(l))
+        .map(split_terse)
         .find(|f| f.get(1).map(String::as_str) == Some("wifi"))
         .and_then(|f| f.first().cloned())
         .ok_or_else(|| anyhow!("NetworkManager reports no Wi-Fi device"))
@@ -267,7 +267,7 @@ fn parse_scan(out: &str) -> Vec<Network> {
 
 fn parse_saved(out: &str) -> Vec<String> {
     out.lines()
-        .map(|l| split_terse(l))
+        .map(split_terse)
         .filter(|f| f.get(1).map(String::as_str) == Some("802-11-wireless"))
         .filter_map(|f| f.first().cloned())
         .collect()

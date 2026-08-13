@@ -1,4 +1,4 @@
-.PHONY: all build build-release install install-release bundle sign clean test check fmt lint run demo release
+.PHONY: all build build-release install install-release bundle sign clean test check fmt lint lint-cross run demo release
 
 LEVEL ?= minor
 BIN ?= target/release/wifi
@@ -70,7 +70,7 @@ test:
 # Run clippy and check
 check:
 	cargo check
-	cargo clippy -- -D warnings
+	cargo clippy --all-targets -- -D warnings
 
 # Format code
 fmt:
@@ -79,7 +79,13 @@ fmt:
 # Lint (check formatting)
 lint:
 	cargo fmt -- --check
-	cargo clippy -- -D warnings
+	cargo clippy --all-targets -- -D warnings
+
+# Lint the *other* platform's code, which cfg() hides from a normal build.
+# Needs the target's std once: rustup target add x86_64-unknown-linux-gnu
+# (checking only — nothing is linked, so no cross-linker is required).
+lint-cross:
+	cargo clippy --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
 
 # Run with arguments (usage: make run ARGS="--hello")
 run:

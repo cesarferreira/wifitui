@@ -11,7 +11,10 @@ use crate::model::{Network, Notice, Snapshot, Status, dedupe};
 pub mod fake;
 #[cfg(target_os = "macos")]
 pub mod macos;
-#[cfg(target_os = "linux")]
+// Not gated to Linux: it is pure text-parsing over `nmcli` output plus a thin
+// command wrapper, so compiling and testing it everywhere keeps the Linux
+// backend honest on a macOS development machine. Only the backend *selection*
+// below is platform-specific.
 pub mod nmcli;
 
 mod util;

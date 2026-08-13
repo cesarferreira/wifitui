@@ -241,6 +241,7 @@ make run ARGS="list --json"
 make check        # cargo check + clippy
 make fmt          # format
 make lint         # fmt check + clippy
+make lint-cross   # clippy for the *other* platform (cfg-hidden code)
 make test
 make clean
 make demo         # install + show --help
