@@ -8,9 +8,18 @@ license = "MIT"
 authors = ["Cesar Ferreira"]
 repository = "https://github.com/cesarferreira/wifitui"
 
+[lib]
+name = "wifitui"
+path = "src/lib.rs"
+
 [[bin]]
 name = "wifi"
 path = "src/main.rs"
+
+# Lives inside the macOS app bundle; see `macos/` and `make bundle`.
+[[bin]]
+name = "wifitui-scanner"
+path = "src/bin/scanner.rs"
 
 [dependencies]
 anyhow = "1"
@@ -35,6 +44,8 @@ objc2-core-wlan = { version = "0.3", features = [
     "CoreWLANTypes",
     "CoreWLANConstants",
 ] }
+objc2-core-location = { version = "0.3.2", default-features = false, features = ["CLLocationManager", "std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder", "NSRunningApplication", "std"] }
 
 [profile.release]
 lto = "thin"

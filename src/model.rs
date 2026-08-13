@@ -1,10 +1,10 @@
 //! Platform-independent data model shared by the backends, the TUI and the
 //! JSON output of the non-interactive subcommands.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Radio band a network lives on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Band {
     G24,
@@ -57,7 +57,7 @@ impl Band {
 }
 
 /// Security type of a network, normalised across platforms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Security {
     Open,
@@ -130,7 +130,7 @@ impl Security {
 }
 
 /// Human bucket for an RSSI reading.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Quality {
     Excellent,
@@ -181,7 +181,7 @@ pub fn signal_percent(rssi: i32) -> u16 {
 
 /// A network as presented in the list: one row per SSID, collapsed from
 /// however many BSSes were seen.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Network {
     pub ssid: String,
     pub bssid: Option<String>,
@@ -262,6 +262,16 @@ impl Status {
     }
 }
 
+/// A fixable limitation, explained. Backends build these so platform knowledge
+/// stays in the backend, while the UI decides how to present them: the headline
+/// goes in a banner, the steps in an overlay, and `settings_url` behind a key.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Notice {
+    pub headline: String,
+    pub steps: Vec<String>,
+    pub settings_url: Option<String>,
+}
+
 /// One consistent read of the world, as handed to the UI.
 #[derive(Debug, Clone, Serialize)]
 pub struct Snapshot {
@@ -269,7 +279,7 @@ pub struct Snapshot {
     pub status: Status,
     pub saved: Vec<String>,
     /// Backend-supplied warning about reduced data (see `backend::Scan`).
-    pub notice: Option<String>,
+    pub notice: Option<Notice>,
 }
 
 /// How the network list is ordered.

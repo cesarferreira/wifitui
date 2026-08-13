@@ -29,7 +29,7 @@
 ╭ ◈ wifitui v0.1.0 ─────────────────────────────────────────────────────────────────── en0 ╮
 │✔ Casa do Cesar · ▁▂▄▆█ -38 dBm                        5G  ch100 · 866 Mbps · 192.168.1.66│
 ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-╭ NETWORKS 7 ──────────────────────────────────╮╭ DETAILS ─────────────────────────────────╮
+╭ NEARBY 7 ────────────────────────────────────╮╭ DETAILS ─────────────────────────────────╮
 │ ▎ ▁▂▄▆█  -38 dBm Casa do Cesar     ★🔒   5G   ││ Casa do Cesar                            │
 │   ▁▂▄▆·  -52 dBm Casa do Cesar 6G  🔐    6G   ││ ▁▂▄▆█  -38 dBm  excellent                │
 │   ▁▂▄··  -61 dBm Toca do Coelho    ★🔒   2.4G ││ ▁▃▄▆█▇▆▅▆█▇▆▅▄▃▂▁▂▃▄▅▆▇█▇▆▅▄▃▂▁▂▃▄▅▆▇█▆▅ │
@@ -41,15 +41,18 @@
 │                                              ││ SNR      55 dB                           │
 │                                              ││ BSSID    a4:2b:8c:11:22:33               │
 │                                              ││ Radios   2 access points                 │
+│                                              ││ Saved    ★ yes                           │
 ╰──────────────────────────────── sort: signal ╯╰──────────────────────────────────────────╯
- ↑↓ move · ⏎ connect · d forget · p password · Q share · r rescan · ? help · q quit
+ ↑↓ move · ⏎ connect · d forget · p password · Q share · S saved · ? help · q quit
 ```
 
 ## Features
 
-- **Live network list** with colour-graded signal bars, band pills (2.4/5/6 GHz),
-  security badges and a `★` on saved networks. Multiple BSSes of one SSID collapse
-  into a single row.
+- **Live network list** of what's actually in range, with colour-graded signal
+  bars, band pills (2.4/5/6 GHz), security badges and a `★` on saved networks.
+  Multiple BSSes of one SSID collapse into a single row.
+- **Saved-network view** (`S`) for everything this machine remembers, in range or
+  not — the nearby list stays nearby.
 - **Join, forget, share.** Saved and open networks join with `⏎`; anything else
   prompts for a passphrase. `Q` renders a scannable QR code so a phone can join
   without typing, and `p` reveals a stored passphrase from the OS keystore.
@@ -109,8 +112,9 @@ make build-release
 ```bash
 wifi                          # the interface
 
-wifi list                     # nearby networks as a table
+wifi list                     # networks in range, as a table
 wifi list --json              # ... or as JSON
+wifi saved                    # saved networks, in range or not
 wifi status                   # what am I connected to?
 wifi connect "cafe wifi" -p hunter2
 wifi forget "cafe wifi"
@@ -132,6 +136,8 @@ Flags: `--iface <name>`, `--theme <name>`, `--ascii`.
 | `d` | forget a saved network |
 | `p` | reveal the stored passphrase |
 | `Q` | show a QR code to share the network |
+| `S` | switch between nearby and saved networks |
+| `L` | when a banner is showing: explain it (and open the relevant setting) |
 | `r` | rescan now |
 | `/` | filter by name |
 | `s` | cycle sort: signal / name / band |
@@ -170,17 +176,60 @@ to rely on was removed in macOS 14.4. `networksetup` handles joining, forgetting
 and radio power, and passphrases come from the Keychain (which shows its own
 authorisation prompt — that dialog is macOS, not wifitui).
 
-**Network names need Location Services.** Since Sonoma, macOS withholds the SSID
-and BSSID of *scanned* networks from apps without Location Services
-authorisation. Without it, wifitui shows nearby networks truthfully as unnamed
-radios — real channel, band, security and signal, no name — and says so in a
-notice. Your saved networks are still listed and still joinable, so the tool
-stays useful either way. To see names: **System Settings → Privacy & Security →
-Location Services**, on, and enable it for your terminal app.
+**Network names need Location Services.** Since Sonoma, macOS withholds SSIDs and
+BSSIDs from apps without Location Services authorisation — including the name of
+the network you are currently on. Worse, it doesn't omit them: `ipconfig`,
+`system_profiler` and friends return the **literal string `<redacted>`** in place
+of the name, so a tool that trusts them will happily display `<redacted>` as if it
+were a network. wifitui filters that placeholder everywhere and instead:
 
-`system_profiler` is not a workaround: measured on macOS 26.5 it reports every
-neighbouring network under the *connected* network's name, which is worse than no
-name. wifitui therefore never uses it for the network list.
+- lists nearby networks truthfully as unnamed radios — real channel, band,
+  security and signal, no name,
+- reports the connection as *connected · name hidden by macOS* rather than
+  pretending to be offline (signal, band, rate and IP all still work),
+- keeps `S` (saved networks) fully usable, so joining a known network still works,
+- and shows a persistent banner explaining the fix.
+
+**wifitui gets the names back with a helper app.** A binary run from a terminal can
+never be granted this — macOS won't attribute a Location Services request to it, no
+matter how it is signed. An app bundle can be, so `make bundle` builds
+`Wifitui Scanner.app`: an icon-less (`LSUIElement`) helper containing the same
+CoreWLAN scan code. The `wifi` CLI launches it, it scans with names intact, and
+returns the result as JSON. You approve one permission prompt, once.
+
+```bash
+make bundle     # or `make install`, which does it for you
+wifi            # approve the prompt on first run
+```
+
+Three details are load-bearing, each of which silently produces "no names" if
+missing:
+
+| Detail | Why |
+|---|---|
+| `com.apple.security.personal-information.location` entitlement | Under the hardened runtime, CoreLocation is denied without it — **no prompt ever appears** |
+| `NSApplication` + `LSUIElement` in the helper | A bare `main()` is not an app session, and macOS won't prompt for one |
+| `open -n` when launching the bundle | Without it `open` activates an already-running instance and drops the arguments |
+
+The bundle is signed with an Apple Development/Developer ID identity when one
+exists, so the grant survives rebuilds (an ad-hoc signature keys the grant to the
+binary's hash, so every rebuild would ask again).
+
+*Credit where due: [macwifi-cli](https://github.com/jaisonerick/macwifi-cli) proved
+this was possible and is where the entitlement requirement came from.*
+
+If the helper isn't installed or macOS refuses it, wifitui degrades honestly rather
+than pretending: nearby networks are listed as unnamed radios with **real** signal,
+band, channel and security; the connection shows as *connected · name hidden by
+macOS*; and `S` (or `wifi saved`) lists your saved networks, which stay joinable.
+The banner explains it and `x` hides it for the session.
+
+`system_profiler` is not a workaround — it is gated by the same authorisation, so
+it never knows a name the cheap calls didn't, and it costs ~4.5 s per call.
+wifitui doesn't use it at all.
+
+Note that a genuine scan on macOS takes a few seconds, which is why the header
+paints the connection immediately and the list fills in after.
 
 Forgetting a network edits system preferences and may require admin rights.
 Hotspots aren't scriptable on macOS at all — use System Settings → General →

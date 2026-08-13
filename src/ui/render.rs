@@ -25,7 +25,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
     frame.render_widget(Block::new().style(Style::new().bg(theme.bg)), area);
 
     // The notice only takes a row when there is one to show.
-    let notice_height = u16::from(app.notice.is_some());
+    let notice_height = u16::from(app.banner().is_some());
     let [header_area, notice_area, body_area, footer_area] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Length(notice_height),
@@ -35,20 +35,36 @@ pub fn draw(frame: &mut Frame, app: &App) {
     .areas(area);
 
     draw_header(frame, app, header_area);
-    if let Some(notice) = &app.notice {
+    if let Some(notice) = app.banner() {
         // Persistent, not a toast: this is a standing limitation the user can
         // fix, and it explains a screen full of unnamed networks.
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(
-                    format!(" {} ", app.glyphs.open),
-                    Style::new().fg(theme.warn),
-                ),
-                Span::styled(
-                    fit(notice, notice_area.width.saturating_sub(4) as usize),
-                    Style::new().fg(theme.warn),
-                ),
-            ]))
+            Paragraph::new(pad_between(
+                vec![
+                    Span::styled(
+                        format!(" {} ", app.glyphs.open),
+                        Style::new().fg(theme.warn),
+                    ),
+                    Span::styled(
+                        fit(
+                            &notice.headline,
+                            notice_area.width.saturating_sub(20) as usize,
+                        ),
+                        Style::new().fg(theme.warn),
+                    ),
+                ],
+                vec![
+                    Span::styled(
+                        "L",
+                        Style::new()
+                            .fg(theme.bg)
+                            .bg(theme.warn)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(" details ", Style::new().fg(theme.warn)),
+                ],
+                notice_area.width as usize,
+            ))
             .style(Style::new().bg(theme.panel)),
             notice_area,
         );
@@ -593,18 +609,21 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         ("d", "forget"),
         ("p", "password"),
         ("Q", "share"),
+        ("S", "saved"),
         ("r", "rescan"),
         ("/", "filter"),
         ("s", "sort"),
         ("t", "theme"),
         ("w", "radio"),
-        ("S", "saved"),
         ("i", "diag"),
     ];
     const ESSENTIAL: &[(&str, &str)] = &[("?", "help"), ("q", "quit")];
 
     let entry_width = |(key, label): &(&str, &str)| key.width() + 1 + label.width() + 3;
-    let reserved: usize = ESSENTIAL.iter().map(entry_width).sum();
+    let mut reserved: usize = ESSENTIAL.iter().map(entry_width).sum();
+    if app.banner().is_some() {
+        reserved += entry_width(&("L", "why"));
+    }
     let budget = (area.width as usize).saturating_sub(reserved + 1);
 
     let mut shown: Vec<&(&str, &str)> = Vec::new();
@@ -620,6 +639,15 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
     shown.extend(ESSENTIAL);
 
     let mut spans = vec![Span::raw(" ")];
+    if app.banner().is_some() {
+        // Worth a permanent slot in the keybar while the banner is up.
+        spans.push(Span::styled(
+            "L",
+            Style::new().fg(theme.warn).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(" why", Style::new().fg(theme.warn)));
+        spans.push(Span::styled(" · ", Style::new().fg(theme.border)));
+    }
     for (i, (key, label)) in shown.into_iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::new().fg(theme.border)));
@@ -741,6 +769,59 @@ fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
                 theme.accent_alt,
             );
         }
+        Mode::Fix => {
+            let mut body: Vec<Line> = Vec::new();
+            match &app.notice {
+                None => body.push(Line::styled(
+                    "Nothing to fix.".to_string(),
+                    Style::new().fg(theme.text),
+                )),
+                Some(notice) => {
+                    for chunk in wrap(&notice.headline, 62) {
+                        body.push(Line::styled(
+                            chunk,
+                            Style::new().fg(theme.warn).add_modifier(Modifier::BOLD),
+                        ));
+                    }
+                    body.push(Line::raw(""));
+                    for (i, step) in notice.steps.iter().enumerate() {
+                        let mut first = true;
+                        // Wrapped continuation lines stay indented under their number.
+                        for chunk in wrap(step, 58) {
+                            body.push(Line::from(vec![
+                                Span::styled(
+                                    if first {
+                                        format!("{}. ", i + 1)
+                                    } else {
+                                        "   ".to_string()
+                                    },
+                                    Style::new().fg(theme.accent),
+                                ),
+                                Span::styled(chunk, Style::new().fg(theme.text)),
+                            ]));
+                            first = false;
+                        }
+                    }
+                    if notice.settings_url.is_some() {
+                        body.push(Line::raw(""));
+                        body.push(hint(
+                            "System Settings should now be open on that page",
+                            theme,
+                        ));
+                    }
+                }
+            }
+            body.push(Line::raw(""));
+            body.push(hint("x: hide this banner · any other key: close", theme));
+            popup(
+                frame,
+                area,
+                " Why names are hidden ",
+                body,
+                theme,
+                theme.warn,
+            );
+        }
         Mode::Help => {
             let mut body = vec![
                 Line::from(vec![
@@ -780,9 +861,13 @@ fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
             }
             if let Some(notice) = &app.notice {
                 body.push(Line::raw(""));
-                for chunk in wrap(notice, 58) {
+                for chunk in wrap(&notice.headline, 58) {
                     body.push(Line::styled(chunk, Style::new().fg(theme.warn)));
                 }
+                body.push(Line::styled(
+                    "press L for the details",
+                    Style::new().fg(theme.accent),
+                ));
             }
             body.push(Line::raw(""));
             body.push(hint(&format!("{} any key to close", g.bullet), theme));

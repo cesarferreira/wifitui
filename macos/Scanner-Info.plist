@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>wifitui-scanner</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.cesarferreira.wifitui.scanner</string>
+	<key>CFBundleName</key>
+	<string>wifitui</string>
+	<key>CFBundleDisplayName</key>
+	<string>wifitui</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<!-- No dock icon, no window: this only ever scans and exits. -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSBackgroundOnly</key>
+	<false/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>macOS treats the names of nearby Wi-Fi networks as location data, so wifitui needs this to show you which networks are around you.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS treats the names of nearby Wi-Fi networks as location data, so wifitui needs this to show you which networks are around you.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>macOS treats the names of nearby Wi-Fi networks as location data, so wifitui needs this to show you which networks are around you.</string>
+</dict>
+</plist>

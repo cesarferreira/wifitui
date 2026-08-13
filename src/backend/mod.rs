@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 
-use crate::model::{Network, Snapshot, Status, dedupe};
+use crate::model::{Network, Notice, Snapshot, Status, dedupe};
 
 pub mod fake;
 #[cfg(target_os = "macos")]
@@ -15,7 +15,7 @@ pub mod macos;
 pub mod nmcli;
 
 mod util;
-pub use util::run;
+pub use util::{open_url, run};
 
 /// Result of a scan: the networks, plus an optional human-readable note about
 /// a degraded mode the user could fix (macOS Location Services, for one).
@@ -24,7 +24,7 @@ pub struct Scan {
     /// Set when the platform gave us less than it could have — currently macOS
     /// withholding scanned SSIDs. Shown as a persistent banner, since it is a
     /// standing limitation the user can fix rather than a passing error.
-    pub notice: Option<String>,
+    pub notice: Option<Notice>,
 }
 
 /// What a backend can actually do on this platform.

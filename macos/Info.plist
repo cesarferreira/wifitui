@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.cesarferreira.wifitui</string>
+	<key>CFBundleName</key>
+	<string>wifitui</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS treats nearby Wi-Fi network names as location data, so wifitui needs this to show you the names of the networks around you.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>macOS treats nearby Wi-Fi network names as location data, so wifitui needs this to show you the names of the networks around you.</string>
+</dict>
+</plist>

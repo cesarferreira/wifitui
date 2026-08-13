@@ -10,7 +10,9 @@ use super::theme::{self, Theme};
 use super::worker::{Cmd, Evt, Worker};
 use crate::backend::Caps;
 use crate::diag;
-use crate::model::{Network, Security, Snapshot, Sort, Status, signal_percent, sort_networks};
+use crate::model::{
+    Network, Notice, Security, Snapshot, Sort, Status, signal_percent, sort_networks,
+};
 use crate::qr;
 
 /// How often the network list rescans on its own. A real scan takes seconds and
@@ -93,6 +95,8 @@ pub enum Mode {
         field: usize,
     },
     Help,
+    /// The full "how to fix it" steps for the current notice.
+    Fix,
 }
 
 pub struct App {
@@ -121,9 +125,12 @@ pub struct App {
     pub history: VecDeque<u64>,
     pub diagnostics: Option<diag::Report>,
     pub show_diagnostics: bool,
-    /// Backend warning about degraded data, shown once and kept for the help
-    /// overlay so the explanation stays discoverable.
-    pub notice: Option<String>,
+    /// Backend warning about degraded data: shown as a persistent banner, with
+    /// the full steps behind `L`.
+    pub notice: Option<Notice>,
+    /// The notice can describe something macOS simply won't allow, so let the
+    /// banner be dismissed for the session rather than nagging forever.
+    pub notice_dismissed: bool,
     /// Set while a passphrase is being fetched *for a QR code* rather than to
     /// be shown as text; carries what the payload needs.
     pending_qr: Option<(Security, bool)>,
@@ -171,6 +178,7 @@ impl App {
             diagnostics: None,
             show_diagnostics: false,
             notice: None,
+            notice_dismissed: false,
             pending_qr: None,
             theme: theme::ALL[theme_index],
             theme_index,
@@ -181,6 +189,11 @@ impl App {
             last_refresh: Instant::now(),
             last_status: Instant::now(),
         }
+    }
+
+    /// The banner to draw, if any.
+    pub fn banner(&self) -> Option<&Notice> {
+        self.notice.as_ref().filter(|_| !self.notice_dismissed)
     }
 
     pub fn selected_network(&self) -> Option<&Network> {
@@ -296,13 +309,7 @@ impl App {
     fn apply(&mut self, snapshot: Snapshot) {
         let previous = self.selected_network().map(|n| n.ssid.clone());
 
-        // Only announce a notice when it changes, or every rescan would nag.
-        if snapshot.notice != self.notice {
-            if let Some(notice) = &snapshot.notice {
-                self.toast(ToastKind::Info, notice.clone());
-            }
-            self.notice = snapshot.notice.clone();
-        }
+        self.notice = snapshot.notice.clone();
 
         self.networks = snapshot.networks;
         self.saved = snapshot.saved;
@@ -377,6 +384,14 @@ impl App {
             Mode::Password { .. } => self.on_key_password(key),
             Mode::Hotspot { .. } => self.on_key_hotspot(key),
             Mode::ConfirmForget { .. } => self.on_key_confirm(key),
+            Mode::Fix => {
+                // `x` hides the banner for the session; anything else just closes.
+                if matches!(key.code, KeyCode::Char('x')) {
+                    self.notice_dismissed = true;
+                    self.toast(ToastKind::Info, "banner hidden — press ? for the details");
+                }
+                self.mode = Mode::Normal;
+            }
             // Informational overlays: any key dismisses.
             Mode::Qr { .. } | Mode::Revealed { .. } | Mode::Help => {
                 self.mode = Mode::Normal;
@@ -416,6 +431,7 @@ impl App {
             KeyCode::Char('?') => self.mode = Mode::Help,
             KeyCode::Char('w') => self.toggle_radio(),
             KeyCode::Char('S') => self.toggle_source(),
+            KeyCode::Char('L') | KeyCode::Char('l') => self.show_fix(),
             KeyCode::Char('H') => self.open_hotspot(),
             KeyCode::Char('d') => self.confirm_forget(),
             KeyCode::Char('p') => self.reveal_password(),
@@ -650,6 +666,22 @@ impl App {
             Ok(art) => self.mode = Mode::Qr { ssid, art },
             Err(e) => self.toast(ToastKind::Error, format!("QR failed: {e}")),
         }
+    }
+
+    /// Show the notice's steps and, if it has one, open the settings page that
+    /// the first step refers to. Opening is best-effort: the steps are written
+    /// so they still work if nothing launches.
+    fn show_fix(&mut self) {
+        let Some(notice) = self.notice.clone() else {
+            self.toast(ToastKind::Info, "nothing to fix — everything is working");
+            return;
+        };
+        if let Some(url) = &notice.settings_url
+            && let Err(e) = crate::backend::open_url(url)
+        {
+            self.toast(ToastKind::Error, format!("{e:#}"));
+        }
+        self.mode = Mode::Fix;
     }
 
     fn toggle_radio(&mut self) {

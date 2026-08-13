@@ -106,6 +106,21 @@ mod tests {
             .collect()
     }
 
+    /// Stand-in for what the macOS backend builds when names are withheld.
+    fn test_notice() -> crate::model::Notice {
+        crate::model::Notice {
+            headline: "macOS is hiding Wi-Fi names because Location Services is turned off"
+                .to_string(),
+            steps: vec![
+                "Press L to open System Settings → Privacy & Security → Location Services"
+                    .to_string(),
+                "Turn the “Location Services” switch on".to_string(),
+                "In the app list below it, turn on Ghostty".to_string(),
+            ],
+            settings_url: Some("x-apple.systempreferences:test".to_string()),
+        }
+    }
+
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
     }
@@ -115,8 +130,12 @@ mod tests {
     #[test]
     #[ignore = "prints a screenshot rather than asserting"]
     fn print_demo_screen() {
-        let app = super::app::tests::test_app();
-        for line in render_lines(&app, 92, 17) {
+        let mut app = super::app::tests::test_app();
+        if std::env::var("DEMO_FIX").is_ok() {
+            app.notice = Some(test_notice());
+            app.mode = super::app::Mode::Fix;
+        }
+        for line in render_lines(&app, 92, 18) {
             println!("{}", line.trim_end());
         }
     }
@@ -263,8 +282,7 @@ mod tests {
         let mut app = super::app::tests::test_app();
         // Simulate macOS without Location Services: associated, no name, and a
         // list of unnamed radios.
-        app.notice =
-            Some("macOS is withholding nearby network names: enable Location Services".into());
+        app.notice = Some(test_notice());
         app.status.ssid = None;
         app.status.bssid = None;
         app.status.associated = true;
@@ -275,13 +293,64 @@ mod tests {
         let screen = render_lines(&app, 100, 24).join("\n");
 
         assert!(
-            screen.contains("withholding nearby network names"),
+            screen.contains("Location Services is turned off"),
             "{screen}"
         );
+        // The banner must advertise the way out, not just the problem.
+        assert!(screen.contains("details"), "{screen}");
         assert!(screen.contains("name hidden by macOS"), "{screen}");
         assert!(!screen.contains("not connected"));
         // The OS placeholder must never reach the screen.
         assert!(!screen.contains("<redacted>"));
+    }
+
+    #[test]
+    fn fix_overlay_spells_out_numbered_steps() {
+        let mut app = super::app::tests::test_app();
+        app.notice = Some(test_notice());
+        // Set the mode directly: pressing L would really open System Settings.
+        app.mode = super::app::Mode::Fix;
+        let screen = render_lines(&app, 100, 30).join("\n");
+
+        assert!(screen.contains("Why names are hidden"), "{screen}");
+        assert!(
+            screen.contains("1. Press L to open System Settings"),
+            "{screen}"
+        );
+        assert!(screen.contains("2. Turn the"), "{screen}");
+        assert!(screen.contains("3. In the app list"), "{screen}");
+        assert!(screen.contains("hide this banner"));
+    }
+
+    #[test]
+    fn fix_key_without_a_notice_does_nothing_drastic() {
+        // The fixture backend reports no notice, so L must not open anything.
+        let mut app = super::app::tests::test_app();
+        assert!(app.notice.is_none());
+        app.on_key(key(KeyCode::Char('L')));
+        assert!(matches!(app.mode, super::app::Mode::Normal));
+    }
+
+    #[test]
+    fn banner_can_be_dismissed_for_the_session() {
+        let mut app = super::app::tests::test_app();
+        app.notice = Some(test_notice());
+        assert!(app.banner().is_some());
+        assert!(
+            render_lines(&app, 100, 24)
+                .join("\n")
+                .contains("Location Services")
+        );
+
+        app.mode = super::app::Mode::Fix;
+        app.on_key(key(KeyCode::Char('x')));
+        assert!(app.banner().is_none());
+        // The notice itself is kept so `?` can still explain it.
+        assert!(app.notice.is_some());
+
+        let screen = render_lines(&app, 100, 24).join("\n");
+        assert!(!screen.contains("Location Services is off"));
+        assert!(screen.contains("NEARBY"));
     }
 
     #[test]

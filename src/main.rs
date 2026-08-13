@@ -3,18 +3,12 @@
 //! Running `wifi` with no arguments opens the interface; the subcommands exist
 //! so the same logic is usable from scripts.
 
-mod backend;
-mod config;
-mod diag;
-mod model;
-mod qr;
-mod ui;
-
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
-use model::{Quality, Sort, sort_networks};
-use ui::glyphs::Glyphs;
+use wifitui::model::{Quality, Sort, sort_networks};
+use wifitui::ui::glyphs::Glyphs;
+use wifitui::{backend, config, diag, model, qr, ui};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -49,6 +43,11 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List saved networks, in range or not
+    Saved {
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the current connection
     Status {
         #[arg(long)]
@@ -74,6 +73,9 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// macOS: ask for the Location Services permission that reveals network names
+    #[cfg(target_os = "macos")]
+    AllowLocation,
 }
 
 fn main() -> Result<()> {
@@ -97,8 +99,26 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Some(Command::Saved { json }) => {
+            let saved = backend.saved()?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                for ssid in saved {
+                    println!("{ssid}");
+                }
+            }
+            Ok(())
+        }
         Some(Command::Status { json }) => {
-            let status = backend.status()?;
+            let mut status = backend.status()?;
+            // On macOS the connected network's name may only be readable by the
+            // bundled helper, which a scan is what invokes. Only pay for that
+            // when there is a name missing to find.
+            if status.ssid.is_none() && status.connected() {
+                let _ = backend::snapshot(backend.as_ref());
+                status = backend.status()?;
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
@@ -127,6 +147,8 @@ fn main() -> Result<()> {
             println!("Wi-Fi off");
             Ok(())
         }
+        #[cfg(target_os = "macos")]
+        Some(Command::AllowLocation) => allow_location(),
         Some(Command::Diag { json }) => {
             let report = diag::run_diagnostics();
             if json {
@@ -172,9 +194,13 @@ fn print_status(status: &model::Status) {
     println!("interface  {}", status.iface);
     println!("radio      {}", if status.radio_on { "on" } else { "off" });
     match &status.ssid {
-        None => println!("state      not connected"),
-        Some(ssid) => {
-            println!("network    {ssid}");
+        None if !status.connected() => println!("state      not connected"),
+        ssid => {
+            match ssid {
+                Some(ssid) => println!("network    {ssid}"),
+                // Connected, but macOS won't name it (see the macOS backend).
+                None => println!("network    <name hidden by macOS>"),
+            }
             if let Some(rssi) = status.rssi {
                 println!(
                     "signal     {rssi} dBm ({})",
@@ -222,6 +248,99 @@ fn print_qr(backend: &dyn backend::WifiBackend, ssid: &str) -> Result<()> {
         println!("\x1b[30;47m{row}\x1b[0m");
     }
     println!();
+    Ok(())
+}
+
+/// macOS decides who a permission request belongs to partly from the code
+/// signature. Cargo's binaries carry only the linker's ad-hoc signature, which
+/// TCC tends to disregard — so the embedded Info.plist never gets a chance to
+/// name us in the prompt. Detect that and say what to do about it.
+#[cfg(target_os = "macos")]
+fn weak_signature_hint() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    // `codesign` reports to stderr, not stdout.
+    let report = std::process::Command::new("codesign")
+        .args(["-dvvv", &exe.to_string_lossy()])
+        .output()
+        .ok()?;
+    let report = String::from_utf8_lossy(&report.stderr);
+    report.contains("linker-signed").then(|| {
+        format!(
+            "\nNote: this binary carries only the linker's ad-hoc signature, which macOS tends to\n\
+             disregard when deciding who a permission request belongs to. If no prompt appears:\n\n    \
+             codesign --force -s - {}\n\n\
+             (`make install` and `make install-release` do this for you.)",
+            exe.display()
+        )
+    })
+}
+
+/// Walk the user through granting Location Services, which is the only thing
+/// that makes macOS disclose Wi-Fi names.
+///
+/// This lives in a subcommand rather than a key in the TUI for two reasons: the
+/// system prompt needs a normal terminal to appear over, and CoreLocation may
+/// log to stderr, which would scribble over the interface.
+#[cfg(target_os = "macos")]
+fn allow_location() -> Result<()> {
+    use backend::macos::{LocationAccess, host_app, location_access, request_location_access};
+
+    let app = host_app();
+    println!("Location Services: {}", location_access().describe());
+
+    match location_access() {
+        LocationAccess::Allowed => {
+            println!("\nAlready allowed — run `wifi` and you'll see network names.");
+            return Ok(());
+        }
+        LocationAccess::ServicesOff => {
+            println!(
+                "\nLocation Services is switched off for the whole machine, so no app can be\n\
+                 granted access yet.\n\n\
+                 1. Open System Settings → Privacy & Security → Location Services\n\
+                 2. Turn the “Location Services” switch on\n\
+                 3. Run `wifi allow-location` again"
+            );
+            let _ = backend::open_url(
+                "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocationServices",
+            );
+            return Ok(());
+        }
+        LocationAccess::NotDetermined | LocationAccess::Denied => {}
+    }
+
+    if let Some(hint) = weak_signature_hint() {
+        println!("{hint}");
+    }
+
+    println!(
+        "\nAsking macOS for permission on behalf of {app} — approve the prompt if one appears…"
+    );
+    let access = request_location_access(std::time::Duration::from_secs(30));
+    println!("Location Services: {}", access.describe());
+
+    match access {
+        LocationAccess::Allowed => {
+            println!("\nDone. Run `wifi` — network names will be there.");
+        }
+        LocationAccess::Denied => {
+            println!(
+                "\nThe request was refused. Open System Settings → Privacy & Security →\n\
+                 Location Services and switch {app} on there, then run `wifi`."
+            );
+        }
+        _ => {
+            println!(
+                "\nmacOS never answered, which means it would not attribute the request to {app}.\n\
+                 Check whether {app} has appeared in System Settings → Privacy & Security →\n\
+                 Location Services; if it has, switch it on and run `wifi`.\n\n\
+                 If it hasn't, this terminal cannot be granted Wi-Fi name access, and macOS will\n\
+                 keep hiding network names for any unsigned tool run from it. wifitui still works:\n\
+                 signal, band, channel and security are real, `wifi saved` lists your known\n\
+                 networks, and joining them works normally."
+            );
+        }
+    }
     Ok(())
 }
 

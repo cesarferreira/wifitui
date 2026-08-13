@@ -4,6 +4,23 @@ use std::process::Command;
 
 use anyhow::{Result, bail};
 
+/// Hand a URL (or a `x-apple.systempreferences:` deep link) to the desktop.
+/// Spawned, never waited on: the UI must not block on a GUI app launching.
+pub fn open_url(url: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(not(target_os = "macos"))]
+    let program = "xdg-open";
+
+    Command::new(program)
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| anyhow::anyhow!("could not run `{program}`: {e}"))?;
+    Ok(())
+}
+
 /// Run a command and return its stdout, turning a non-zero exit into an error
 /// that carries stderr (which is what the user actually needs to see in a
 /// toast).
