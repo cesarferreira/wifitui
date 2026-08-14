@@ -213,12 +213,19 @@ fn notice_for(access: LocationAccess, app: &str, helper_installed: bool) -> Noti
     // Without the helper there is a concrete thing to install; with it, macOS
     // has already refused and there is nothing left to try.
     if !helper_installed {
+        // A downloaded release ships the bundle next to the binary; a source
+        // checkout has to build it. Lead with whichever applies.
+        let install_step = if adjacent_scanner_app().is_some() {
+            "Quit wifitui (q) and run: wifi install-helper".to_string()
+        } else {
+            "Quit wifitui (q) and run: wifi install-helper   (from a release), or: make bundle   (from a checkout)".to_string()
+        };
         return Notice {
             headline: "macOS is hiding nearby network names — install the scanner app to see them"
                 .to_string(),
             steps: vec![
                 "macOS won't disclose network names to a tool run from a terminal, but it will to an app bundle".to_string(),
-                "Quit wifitui (q) and run: make bundle   (or: make install)".to_string(),
+                install_step,
                 "Run wifi again and approve the permission prompt — once only".to_string(),
                 "Until then the rest works: press S to see and join your saved networks".to_string(),
             ],
@@ -597,6 +604,58 @@ pub fn scanner_app() -> Option<PathBuf> {
     scanner_app_candidates().into_iter().find(|p| p.is_dir())
 }
 
+/// Where the helper is expected to live once installed.
+pub fn scanner_install_dir() -> Option<PathBuf> {
+    Some(dirs::data_dir()?.join("wifitui"))
+}
+
+/// A bundle shipped alongside the `wifi` binary — how a downloaded release
+/// arrives before anything has been installed.
+pub fn adjacent_scanner_app() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let candidate = exe.parent()?.join(SCANNER_APP);
+    candidate.is_dir().then_some(candidate)
+}
+
+/// Copy a bundle into place. The signature lives inside the copied files, so a
+/// plain recursive copy preserves it.
+pub fn install_scanner_app(source: &Path) -> Result<PathBuf> {
+    if !source.is_dir() {
+        bail!("{} is not an app bundle", source.display());
+    }
+    let dir = scanner_install_dir().ok_or_else(|| anyhow!("no data directory on this system"))?;
+    let dest = dir.join(SCANNER_APP);
+    if dest == source {
+        return Ok(dest);
+    }
+    std::fs::create_dir_all(&dir)?;
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest)?;
+    }
+    copy_tree(source, &dest)?;
+    Ok(dest)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if kind.is_symlink() {
+            // Frameworks and versioned bundles use symlinks; recreate rather
+            // than dereference, or the signature stops matching.
+            let link = std::fs::read_link(entry.path())?;
+            std::os::unix::fs::symlink(link, &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 /// Run the bundled helper and read back its scan.
 ///
 /// `open` is used rather than exec'ing the inner binary directly: launching
@@ -813,6 +872,52 @@ Device: en1
     fn no_wifi_port() {
         let listing = "Hardware Port: Ethernet\nDevice: en4\n";
         assert_eq!(parse_wifi_device(listing), None);
+    }
+
+    #[test]
+    fn copying_a_bundle_preserves_its_shape() {
+        // App bundles are directory trees whose signature lives in the copied
+        // files, so the copy has to be faithful — including symlinks, which
+        // must be recreated rather than followed.
+        let root = std::env::temp_dir().join(format!("wifitui-copy-test-{}", std::process::id()));
+        let src = root.join("src.app");
+        let dst = root.join("dst.app");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(src.join("Contents/MacOS")).unwrap();
+        std::fs::write(src.join("Contents/Info.plist"), b"<plist/>").unwrap();
+        std::fs::write(src.join("Contents/MacOS/scanner"), b"binary").unwrap();
+        std::os::unix::fs::symlink("MacOS/scanner", src.join("Contents/current")).unwrap();
+
+        copy_tree(&src, &dst).unwrap();
+
+        assert_eq!(
+            std::fs::read(dst.join("Contents/MacOS/scanner")).unwrap(),
+            b"binary"
+        );
+        assert_eq!(
+            std::fs::read(dst.join("Contents/Info.plist")).unwrap(),
+            b"<plist/>"
+        );
+        let link = dst.join("Contents/current");
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "symlink was dereferenced, which would break the signature"
+        );
+        assert_eq!(
+            std::fs::read_link(&link).unwrap(),
+            std::path::Path::new("MacOS/scanner")
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn installing_a_missing_bundle_is_an_error_not_a_panic() {
+        let missing = std::env::temp_dir().join("wifitui-does-not-exist.app");
+        assert!(install_scanner_app(&missing).is_err());
     }
 
     #[test]

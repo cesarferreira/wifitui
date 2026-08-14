@@ -73,6 +73,23 @@ wifi --help
 ```
 
 <details>
+<summary><strong>Download a release</strong> — macOS needs one extra step</summary>
+
+macOS archives contain the `wifi` binary **and** `Wifitui Scanner.app`, the helper
+that makes network names visible (see [Platform notes](#platform-notes)). Install
+the helper once, from the extracted folder:
+
+```bash
+tar xzf wifitui-aarch64-apple-darwin.tar.gz
+./wifi install-helper      # copies the app to ~/Library/Application Support/wifitui
+mv wifi /usr/local/bin/    # or anywhere on your PATH
+```
+
+Linux archives are just the binary; there is nothing else to install.
+
+</details>
+
+<details>
 <summary><strong>Build from source</strong> — for development or unreleased changes</summary>
 
 ```bash
@@ -113,6 +130,10 @@ wifi forget "cafe wifi"
 wifi qr "Casa do Cesar"       # QR code in the terminal
 wifi on / wifi off            # radio power
 wifi diag                     # gateway, DNS, captive portal
+
+# macOS only
+wifi install-helper           # install the scanner app that reveals network names
+wifi allow-location           # ask for the Location Services permission
 ```
 
 Flags: `--iface <name>`, `--theme <name>`, `--ascii`.
@@ -190,8 +211,9 @@ CoreWLAN scan code. The `wifi` CLI launches it, it scans with names intact, and
 returns the result as JSON. You approve one permission prompt, once.
 
 ```bash
-make bundle     # or `make install`, which does it for you
-wifi            # approve the prompt on first run
+make bundle          # from a checkout — `make install` does it for you
+wifi install-helper  # from a downloaded release, run in the extracted folder
+wifi                 # approve the prompt on first run
 ```
 
 Three details are load-bearing, each of which silently produces "no names" if
@@ -203,9 +225,15 @@ missing:
 | `NSApplication` + `LSUIElement` in the helper | A bare `main()` is not an app session, and macOS won't prompt for one |
 | `open -n` when launching the bundle | Without it `open` activates an already-running instance and drops the arguments |
 
-The bundle is signed with an Apple Development/Developer ID identity when one
-exists, so the grant survives rebuilds (an ad-hoc signature keys the grant to the
-binary's hash, so every rebuild would ask again).
+`scripts/macos-bundle.sh` assembles and signs the bundle, and is used by both
+`make bundle` and the release workflow so the two can't drift.
+
+Signing identity is picked automatically: Developer ID, then Apple Development,
+then ad-hoc. **An ad-hoc signature is enough to get names** — the entitlement is
+what matters — but it keys the permission to the binary's hash, so macOS asks
+again after every upgrade; a real identity keys it to the bundle id and team, and
+the grant survives. Releases are signed if `MACOS_CERT_P12` / `MACOS_CERT_PASSWORD`
+secrets are configured, and fall back to ad-hoc when they aren't.
 
 *Credit where due: [macwifi-cli](https://github.com/jaisonerick/macwifi-cli) proved
 this was possible and is where the entitlement requirement came from.*

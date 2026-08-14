@@ -76,6 +76,13 @@ enum Command {
     /// macOS: ask for the Location Services permission that reveals network names
     #[cfg(target_os = "macos")]
     AllowLocation,
+    /// macOS: install the scanner app that makes network names visible
+    #[cfg(target_os = "macos")]
+    InstallHelper {
+        /// Bundle to install; defaults to the one shipped next to this binary
+        #[arg(long)]
+        from: Option<std::path::PathBuf>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -149,6 +156,8 @@ fn main() -> Result<()> {
         }
         #[cfg(target_os = "macos")]
         Some(Command::AllowLocation) => allow_location(),
+        #[cfg(target_os = "macos")]
+        Some(Command::InstallHelper { from }) => install_helper(from),
         Some(Command::Diag { json }) => {
             let report = diag::run_diagnostics();
             if json {
@@ -248,6 +257,35 @@ fn print_qr(backend: &dyn backend::WifiBackend, ssid: &str) -> Result<()> {
         println!("\x1b[30;47m{row}\x1b[0m");
     }
     println!();
+    Ok(())
+}
+
+/// Put `Wifitui Scanner.app` where wifitui looks for it.
+///
+/// Release archives ship the bundle next to the `wifi` binary, which is no use
+/// once you move `wifi` onto your `PATH` — this copies it somewhere stable.
+#[cfg(target_os = "macos")]
+fn install_helper(from: Option<std::path::PathBuf>) -> Result<()> {
+    use backend::macos::{adjacent_scanner_app, install_scanner_app, scanner_install_dir};
+
+    let source = match from {
+        Some(path) => path,
+        None => adjacent_scanner_app().ok_or_else(|| {
+            anyhow::anyhow!(
+                "no \"Wifitui Scanner.app\" next to this binary.\n\n\
+                 Downloaded a release? Run this from the extracted folder.\n\
+                 Working from a checkout? Run `make bundle` instead.\n\
+                 Have it elsewhere? Pass --from <path>."
+            )
+        })?,
+    };
+
+    let dest = install_scanner_app(&source)?;
+    println!("installed {}", dest.display());
+    if let Some(dir) = scanner_install_dir() {
+        println!("(wifitui looks for it in {})", dir.display());
+    }
+    println!("\nRun `wifi` and approve the permission prompt — once only.");
     Ok(())
 }
 

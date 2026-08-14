@@ -36,12 +36,8 @@ BUNDLE = $(BUNDLE_DIR)/Wifitui Scanner.app
 bundle:
 	@if [ "$$(uname)" != "Darwin" ]; then echo "bundle: macOS only"; exit 0; fi
 	cargo build --release --bin wifitui-scanner
-	@rm -rf "$(BUNDLE)"
-	@mkdir -p "$(BUNDLE)/Contents/MacOS"
-	@cp macos/Scanner-Info.plist "$(BUNDLE)/Contents/Info.plist"
-	@cp target/release/wifitui-scanner "$(BUNDLE)/Contents/MacOS/wifitui-scanner"
-	@$(MAKE) --no-print-directory sign BIN="$(BUNDLE)" ENTITLEMENTS=macos/Scanner.entitlements
-	@echo "built $(BUNDLE)"
+	@mkdir -p "$(BUNDLE_DIR)"
+	@scripts/macos-bundle.sh --binary target/release/wifitui-scanner --dest "$(BUNDLE_DIR)"
 
 # macOS: replace the linker's ad-hoc signature with a real one, so the Info.plist
 # embedded by build.rs counts when macOS decides who a location request belongs to.

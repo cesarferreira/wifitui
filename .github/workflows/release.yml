@@ -11,6 +11,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Exposed at workflow level so steps can branch on whether signing is
+  # configured: secrets cannot be referenced from an `if:` directly. Signing is
+  # optional — without it the bundle is ad-hoc signed and still works, but macOS
+  # asks for the location permission again after every upgrade.
+  MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
 
 jobs:
   build:
@@ -47,8 +52,44 @@ jobs:
       - name: Build
         run: cargo build --release --target ${{ matrix.target }}
 
+      # macOS hides Wi-Fi network names from anything run out of a terminal, so
+      # the scan lives in an app bundle that ships alongside the binary. Without
+      # this step a macOS release can only show unnamed radios.
+      - name: Import signing certificate (macOS)
+        if: contains(matrix.target, 'apple') && env.MACOS_CERT_P12 != ''
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 900 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" \
+            -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychain -d user -s "$keychain" login.keychain-db
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Build scanner app (macOS)
+        if: contains(matrix.target, 'apple')
+        run: |
+          cargo build --release --target ${{ matrix.target }} --bin wifitui-scanner
+          scripts/macos-bundle.sh \
+            --binary "target/${{ matrix.target }}/release/wifitui-scanner" \
+            --dest "target/${{ matrix.target }}/release"
+
+      - name: Package (macOS)
+        if: contains(matrix.target, 'apple')
+        run: |
+          cd target/${{ matrix.target }}/release
+          tar czf ../../../wifitui-${{ matrix.target }}.tar.gz wifi "Wifitui Scanner.app"
+          cd ../../..
+
       - name: Package (Unix)
-        if: matrix.target != 'x86_64-pc-windows-msvc'
+        if: "!contains(matrix.target, 'apple') && matrix.target != 'x86_64-pc-windows-msvc'"
         run: |
           cd target/${{ matrix.target }}/release
           tar czf ../../../wifitui-${{ matrix.target }}.tar.gz wifi
